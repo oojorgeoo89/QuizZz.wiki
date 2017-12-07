@@ -16,7 +16,7 @@ We'll start by configuring Spring Security in our Spring Boot envirnoment and se
 
 First of all, let's add Spring Security to our Maven dependencies:
 
-```
+```XML
 <dependency>
 	<groupId>org.springframework.boot</groupId>
 	<artifactId>spring-boot-starter-security</artifactId>
@@ -25,7 +25,7 @@ First of all, let's add Spring Security to our Maven dependencies:
 
 The configuration for Spring Security is available in jorge.rv.quizzz.config.SecurityConfig. 
 
-```
+```Java
 @Configuration
 @EnableWebSecurity
 @EnableGlobalMethodSecurity(prePostEnabled = true)
@@ -39,23 +39,38 @@ Login is performed through a web form. We don't want login re-directions to be a
 
 The Rest config is applied to */api/* urls and permits all requests since they will be handled later on via *@PreAuthorize()* annotations.
 
-```
-http
-  .antMatcher("/api/**")
-  .authorizeRequests().anyRequest().permitAll()
-  .and().httpBasic()
-  .and().csrf().disable();
+```Java
+	http
+	  .antMatcher("/api/**")
+	  .authorizeRequests().anyRequest().permitAll()
+	  .and().httpBasic()
+	  .and().csrf().disable();
 ```
 
-The Web config expands the previous configuration to add a login page and remember me functionality. *persistentTokenRepository* returns a *JdbcTokenRepository* linked to our database.
+The Web config expands the previous configuration to add a login page and remember me functionality.
 
+```Java
+	http
+	  .formLogin().loginPage("/user/login").defaultSuccessUrl("/", true)
+	  .and().rememberMe().tokenRepository(persistentTokenRepository)
+	  .and().csrf().disable()
+	  .logout().logoutSuccessUrl("/").deleteCookies("JSESSIONID").invalidateHttpSession(true);
 ```
-http
-  .formLogin().loginPage("/user/login").defaultSuccessUrl("/", true)
-  .and().rememberMe().tokenRepository(persistentTokenRepository)
-  .and().csrf().disable()
-  .logout().logoutSuccessUrl("/").deleteCookies("JSESSIONID").invalidateHttpSession(true);
+
+The last thing to do is setting up *persistentTokenRepository* to return a *JdbcTokenRepository* linked to our database so Spring Security can use it to take advantage of the Remember Me Functionality:
+
+```Java
+	@Autowired
+	DataSource dataSource;
+
+	@Bean
+	public PersistentTokenRepository persistentTokenRepository() {
+		JdbcTokenRepositoryImpl db = new JdbcTokenRepositoryImpl();
+		db.setDataSource(dataSource);
+		return db;
+	}
 ```
+
 ### Access Control
 
 As mentioned in the Configuration section, we will be using *@PreAuthorize()* to manage Access Control at the controller level. We will use *@PreAuthorize("permitAll")* for endpoints that can be accessible to everyone and *@PreAuthorize("isAuthenticated()")* for endpoints that require the user to be logged in. 
@@ -72,7 +87,7 @@ As mentioned above, we'll be using Spring AOP to fine tune authorization once us
 
 Lets add the Spring AOP dependency to Maven:
 
-```
+```XML
 <dependency>
 	<groupId>org.springframework.boot</groupId>
 	<artifactId>spring-boot-starter-aop</artifactId>
@@ -81,7 +96,7 @@ Lets add the Spring AOP dependency to Maven:
 
 The configuration for Spring AOP is in *jorge.rv.quizzz.config.AopConfig*. Configuring Spring AOP is pretty straight forward:
 
-```
+```Java
 @Configuration
 @EnableAspectJAutoProxy
 @ComponentScan("jorge.rv.quizzz.service")
@@ -98,7 +113,7 @@ We use *@ComponentScan()* to tell Spring AOP where to find our custom aspects.
 
 Located in the *jorge.rv.quizzz.service.accesscontrol* package, we can find a set of access control services extending from *AccessControlService*. These classes contain rules for the CRUD operations for each of our entities. All these services are marked with *@Service* so we can auto-wire them wherever required. The entities we are interested in protecting all extend *UserOwned* and, with a few exceptions, follow the same rules. For this reason, most of the rules can be found in the abstraction *AccessControlServiceUserOwned*:
 
-```
+```Java
 public abstract class AccessControlServiceUserOwned<T extends BaseModel & UserOwned>
 		implements AccessControlService<T> {
 ...
@@ -113,8 +128,8 @@ Located in the *jorge.rv.quizzz.service.accesscontrol.aspects* package, we can f
 
 Example of an aspect handling a logged in user attempting to get information of a particular question:
 
-```
-@Around("execution(* jorge.rv.quizzz.repository.QuestionRepository.find(Long)) && args(id)")
+```Java
+	@Around("execution(* jorge.rv.quizzz.repository.QuestionRepository.find(Long)) && args(id)")
 	public Object find(ProceedingJoinPoint proceedingJoinPoint, Long id) throws Throwable {
 		accessControlService.canCurrentUserReadObject(id);
 
